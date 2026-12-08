@@ -1,6 +1,6 @@
 <!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Админка</title>
 <style>body{font:15px system-ui;margin:0 auto;max-width:720px;padding:12px;background:#111;color:#eee}h2{margin:24px 0 8px}section>div{background:#1c1c1c;border-radius:8px;padding:10px;margin:8px 0}button,input,select{font:inherit;padding:8px;border-radius:6px;border:1px solid #444;background:#2a2a2a;color:#eee;margin:2px}button{background:#2d6cdf;border:0}a{color:#6cf}small{color:#999}.r{display:flex;align-items:center;gap:6px;flex-wrap:wrap}input[type=number]{width:64px}</style></head>
-<body><h1>Экраны-реклама</h1><div id="app">Загрузка…</div>
+<body><h1>Экраны</h1><div id="app">Загрузка…</div>
 <script>
 let K = localStorage.k || (localStorage.k = (prompt('Пароль админа') || '').trim()), D;
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
