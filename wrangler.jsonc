@@ -1,0 +1,8 @@
+{
+  "name": "screen",
+  "main": "src/index.js",
+  "compatibility_date": "2026-01-01",
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true, "html_handling": "none" },
+  "d1_databases": [{ "binding": "DB", "database_name": "screen", "database_id": "190e55d6-4b62-472b-afc6-692a5aa7a8ae" }],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "screen-media" }]
+}
