@@ -15,7 +15,7 @@ async function load() { D = await api('state'); render(); }
 function render() {
   const md = D.media, pl = D.playlists;
   $('#app').innerHTML = `
-  <h2>Файлы</h2><section><input type=file id=f multiple accept="image/*,video/mp4"><div id=up></div>
+  <h2>Файлы</h2><section><label><input type=checkbox id=cv checked> Конвертировать видео для ТВ (H.264)</label><br><input type=file id=f multiple accept="image/*,video/*"><div id=up></div>
   ${md.map(m => `<div class=r>${m.type === 'video' ? '🎬' : '🖼'} <a href="/media/${m.key}" target=_blank>${esc(m.name)}</a> <small>${(m.size / 1048576).toFixed(1)} МБ</small><button data-a=dm data-id=${m.id}>✕</button></div>`).join('')}</section>
   <h2>Плейлисты</h2><section>
   ${pl.map(p => { const its = D.items.filter(x => x.playlist_id === p.id); return `<div><b>${esc(p.name)}</b> <button data-a=dp data-id=${p.id}>Удалить</button>
@@ -32,12 +32,58 @@ function render() {
   <div class=r><input id=sn placeholder="Название экрана"><button data-a=ns>Добавить</button></div></section>`;
 }
 
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const loadScript = src => new Promise((ok, no) => { const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = () => no(new Error('Не загрузился ' + src)); document.head.appendChild(s); });
+
+let FF;
+async function getFF() {
+  if (FF) return FF;
+  const lib = 'https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/umd/';
+  const core = 'https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd/';
+  await loadScript(lib + 'ffmpeg.js');
+  await loadScript('https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/umd/index.js');
+  const { toBlobURL } = FFmpegUtil, ff = new FFmpegWASM.FFmpeg();
+  await ff.load({
+    classWorkerURL: await toBlobURL(lib + '814.ffmpeg.js', 'text/javascript'),
+    coreURL: await toBlobURL(core + 'ffmpeg-core.js', 'text/javascript'),
+    wasmURL: await toBlobURL(core + 'ffmpeg-core.wasm', 'application/wasm')
+  });
+  return FF = ff;
+}
+
+async function toMp4(file, onProgress) {
+  const ff = await getFF();
+  const inName = 'in.' + (file.name.split('.').pop() || 'mp4').replace(/[^a-z0-9]/gi, '');
+  const h = ({ progress }) => onProgress(Math.max(0, Math.min(100, Math.round(progress * 100))));
+  ff.on('progress', h);
+  try {
+    await ff.writeFile(inName, new Uint8Array(await file.arrayBuffer()));
+    const code = await ff.exec(['-i', inName, '-vf', "scale='min(1920,iw)':-2", '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '23', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', 'out.mp4']);
+    if (code !== 0) throw new Error('ffmpeg вернул код ' + code);
+    const data = await ff.readFile('out.mp4');
+    return new File([data], file.name.replace(/\.[^.]+$/, '') + '.mp4', { type: 'video/mp4' });
+  } finally {
+    ff.off('progress', h);
+    try { await ff.deleteFile(inName); await ff.deleteFile('out.mp4'); } catch (e) {}
+  }
+}
+
 document.addEventListener('change', async e => {
   if (e.target.id !== 'f') return;
-  const fs = [...e.target.files];
-  for (const [n, f] of fs.entries()) {
-    $('#up').textContent = `Загружаю ${n + 1}/${fs.length}: ${f.name}…`;
-    await fetch('/api/admin/media?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'x-key': K, 'content-type': f.type }, body: f });
+  const conv = $('#cv').checked, fs = [...e.target.files], up = $('#up');
+  for (const [n, f0] of fs.entries()) {
+    const tag = `${n + 1}/${fs.length}: ${f0.name}`;
+    let f = f0;
+    try {
+      if (conv && (f0.type.startsWith('video') || /\.(mov|mkv|avi|webm|mp4|m4v)$/i.test(f0.name))) {
+        up.textContent = 'Загружаю конвертер (разово ~30 МБ)…';
+        f = await toMp4(f0, p => up.textContent = `Конвертация ${tag}: ${p}%`);
+      }
+      if (f.size > 100 * 1048576) { up.textContent = `${f0.name}: после обработки больше 100 МБ, пропущен`; await sleep(4000); continue; }
+      up.textContent = `Загружаю ${tag}…`;
+      const r = await fetch('/api/admin/media?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'x-key': K, 'content-type': f.type }, body: f });
+      if (!r.ok) throw new Error('сервер ответил ' + r.status);
+    } catch (err) { up.textContent = `Ошибка (${f0.name}): ${err.message}`; return; }
   }
   load();
 });
