@@ -42,7 +42,8 @@ async function media(req, env, key) {
 }
 
 async function admin(req, env, url) {
-  if (!env.ADMIN_PASSWORD || req.headers.get('x-key') !== env.ADMIN_PASSWORD) return J({ error: 'auth' }, 401);
+  if (!env.ADMIN_PASSWORD) return J({ error: 'ADMIN_PASSWORD не задан на сервере' }, 401);
+  if (req.headers.get('x-key') !== env.ADMIN_PASSWORD.trim()) return J({ error: 'Неверный пароль' }, 401);
   const [, , , a, b] = url.pathname.split('/'), m = req.method, db = env.DB;
   const q = (s, ...v) => db.prepare(s).bind(...v);
 
