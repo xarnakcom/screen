@@ -1,0 +1,61 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Админка</title>
+<style>body{font:15px system-ui;margin:0 auto;max-width:720px;padding:12px;background:#111;color:#eee}h2{margin:24px 0 8px}section>div{background:#1c1c1c;border-radius:8px;padding:10px;margin:8px 0}button,input,select{font:inherit;padding:8px;border-radius:6px;border:1px solid #444;background:#2a2a2a;color:#eee;margin:2px}button{background:#2d6cdf;border:0}a{color:#6cf}small{color:#999}.r{display:flex;align-items:center;gap:6px;flex-wrap:wrap}input[type=number]{width:64px}</style></head>
+<body><h1>Экраны</h1><div id="app">Загрузка…</div>
+<script>
+let K = localStorage.k || (localStorage.k = prompt('Пароль админа')), D;
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const $ = s => document.querySelector(s);
+async function api(path, method = 'GET', body) {
+  const r = await fetch('/api/admin/' + path, { method, headers: { 'x-key': K, 'content-type': 'application/json' }, body: body && JSON.stringify(body) });
+  if (r.status === 401) { localStorage.removeItem('k'); location.reload(); }
+  return r.json();
+}
+async function load() { D = await api('state'); render(); }
+
+function render() {
+  const md = D.media, pl = D.playlists;
+  $('#app').innerHTML = `
+  <h2>Файлы</h2><section><input type=file id=f multiple accept="image/*,video/mp4"><div id=up></div>
+  ${md.map(m => `<div class=r>${m.type === 'video' ? '🎬' : '🖼'} <a href="/media/${m.key}" target=_blank>${esc(m.name)}</a> <small>${(m.size / 1048576).toFixed(1)} МБ</small><button data-a=dm data-id=${m.id}>✕</button></div>`).join('')}</section>
+  <h2>Плейлисты</h2><section>
+  ${pl.map(p => { const its = D.items.filter(x => x.playlist_id === p.id); return `<div><b>${esc(p.name)}</b> <button data-a=dp data-id=${p.id}>Удалить</button>
+    ${md.map(m => { const it = its.find(x => x.media_id === m.id); return `<div class=r><input type=checkbox data-p=${p.id} data-m=${m.id} ${it ? 'checked' : ''}> ${esc(m.name)} ${m.type === 'image' ? `<input type=number min=1 value=${it ? it.duration : 10} data-d="${p.id}-${m.id}"> с` : ''}</div>`; }).join('')}
+    <button data-a=sp data-id=${p.id}>Сохранить</button></div>`; }).join('')}
+  <div class=r><input id=pn placeholder="Название плейлиста"><button data-a=np>Добавить</button></div></section>
+  <h2>Экраны</h2><section>
+  ${D.screens.map(s => `<div><div class=r><input value="${esc(s.name)}" data-n=${s.id}>
+    <select data-pl=${s.id}><option value="">— без плейлиста —</option>${pl.map(p => `<option value=${p.id} ${p.id === s.pl ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select>
+    <input value="${esc(s.tz)}" data-tz=${s.id}></div>
+    <div class=r><button data-a=ss data-id=${s.id}>Сохранить</button><button data-a=rot data-id=${s.id}>Новая ссылка</button><button data-a=ds data-id=${s.id}>✕</button></div>
+    <a href="/${s.token}" target=_blank>${location.host}/${s.token}</a>
+    <small>${s.last_seen ? (Date.now() - s.last_seen < 600000 ? '🟢 онлайн' : '🔴 был ' + new Date(s.last_seen).toLocaleString()) : 'ещё не открывался'}</small></div>`).join('')}
+  <div class=r><input id=sn placeholder="Название экрана"><button data-a=ns>Добавить</button></div></section>`;
+}
+
+document.addEventListener('change', async e => {
+  if (e.target.id !== 'f') return;
+  const fs = [...e.target.files];
+  for (const [n, f] of fs.entries()) {
+    $('#up').textContent = `Загружаю ${n + 1}/${fs.length}: ${f.name}…`;
+    await fetch('/api/admin/media?name=' + encodeURIComponent(f.name), { method: 'POST', headers: { 'x-key': K, 'content-type': f.type }, body: f });
+  }
+  load();
+});
+
+document.addEventListener('click', async e => {
+  const t = e.target, a = t.dataset.a, id = t.dataset.id;
+  if (!a) return;
+  if (a === 'dm' && confirm('Удалить файл?')) await api('media/' + id, 'DELETE');
+  if (a === 'dp' && confirm('Удалить плейлист?')) await api('playlists/' + id, 'DELETE');
+  if (a === 'np') await api('playlists', 'POST', { name: $('#pn').value });
+  if (a === 'ns') await api('screens', 'POST', { name: $('#sn').value });
+  if (a === 'ds' && confirm('Удалить экран?')) await api('screens/' + id, 'DELETE');
+  if (a === 'sp') {
+    const items = [...document.querySelectorAll(`[data-p="${id}"]:checked`)].map(c => ({ media_id: +c.dataset.m, duration: +document.querySelector(`[data-d="${id}-${c.dataset.m}"]`)?.value || 10 }));
+    await api('playlists/' + id, 'PUT', { items });
+  }
+  if (a === 'ss' || a === 'rot') await api('screens/' + id, 'PATCH', { name: $(`[data-n="${id}"]`).value, tz: $(`[data-tz="${id}"]`).value, pl: $(`[data-pl="${id}"]`).value, rotate: a === 'rot' });
+  load();
+});
+load();
+</script></body></html>
