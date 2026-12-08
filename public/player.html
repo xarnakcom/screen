@@ -1,0 +1,48 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Screen</title>
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden;cursor:none}#s>*{position:fixed;inset:0;width:100%;height:100%;object-fit:contain}#m{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;color:#888;font:24px sans-serif}</style></head>
+<body><div id="s"></div><div id="m"></div>
+<script>
+const tok = location.pathname.slice(1), S = document.getElementById('s'), M = document.getElementById('m');
+let cfg = null, raw = '', i = 0;
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+async function load() {
+  try {
+    const r = await fetch('/api/player/' + tok, { cache: 'no-store' });
+    if (r.status === 404) { cfg = { items: [], err: 'Экран не найден' }; return; }
+    const t = await r.text();
+    if (t !== raw) { raw = t; cfg = JSON.parse(t); localStorage.setItem('c' + tok, t); }
+  } catch (e) {
+    if (!cfg) { const t = localStorage.getItem('c' + tok); if (t) cfg = JSON.parse(t); }
+  }
+}
+
+function play(it) {
+  return new Promise(res => {
+    const v = it.type === 'video', el = document.createElement(v ? 'video' : 'img');
+    let done = false;
+    const end = () => { if (!done) { done = true; res(); } };
+    const show = () => [...S.children].forEach(c => c !== el && c.remove());
+    el.onerror = () => setTimeout(end, 1000);
+    if (v) { el.muted = true; el.playsInline = true; el.onplaying = show; el.onended = end; }
+    else { el.onload = show; setTimeout(end, (it.duration || 10) * 1000); }
+    el.src = it.url;
+    S.appendChild(el);
+    if (v) el.play().catch(() => setTimeout(end, 1000));
+  });
+}
+
+(async () => {
+  await load();
+  setInterval(load, 60000);
+  setTimeout(() => location.reload(), 6 * 3600 * 1000);
+  document.onclick = () => document.documentElement.requestFullscreen?.();
+  navigator.wakeLock?.request('screen').catch(() => {});
+  for (;;) {
+    const items = (cfg && cfg.items) || [];
+    M.textContent = items.length ? '' : (cfg && cfg.err) || 'Нет контента';
+    if (!items.length) { await sleep(5000); continue; }
+    await play(items[i++ % items.length]);
+  }
+})();
+</script></body></html>
